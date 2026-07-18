@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rocket Route</title>
+<style>
+  :root{
+    --bg:        oklch(0.16 0.030 268);
+    --bg-deep:   oklch(0.12 0.028 270);
+    --panel:     oklch(0.21 0.032 268);
+    --tile:      oklch(0.245 0.030 268);
+    --tile-edge: oklch(0.31 0.032 268);
+    --pipe:      oklch(0.47 0.022 268);
+    --fuel:      oklch(0.83 0.150 85);
+    --fuel-dim:  oklch(0.68 0.120 85);
+    --ink:       oklch(0.94 0.010 268);
+    --muted:     oklch(0.74 0.020 268);
+    --accent:    oklch(0.72 0.180 45);
+    --accent-ink:oklch(0.18 0.040 45);
+    --danger:    oklch(0.68 0.210 27);
+    --good:      oklch(0.80 0.160 150);
+    --z-overlay: 30;
+    --z-rocket:  20;
+    --ease-out:  cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{ height:100%; }
+  body{
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1.5px 1.5px at 18% 22%, oklch(0.9 0.02 268 / .55) 45%, transparent 55%),
+      radial-gradient(1px 1px at 72% 12%, oklch(0.9 0.02 268 / .45) 45%, transparent 55%),
+      radial-gradient(1.5px 1.5px at 86% 62%, oklch(0.9 0.05 85 / .40) 45%, transparent 55%),
+      radial-gradient(1px 1px at 34% 78%, oklch(0.9 0.02 268 / .40) 45%, transparent 55%),
+      radial-gradient(1px 1px at 58% 44%, oklch(0.9 0.02 268 / .35) 45%, transparent 55%),
+      radial-gradient(1.5px 1.5px at 8% 58%, oklch(0.9 0.05 300 / .35) 45%, transparent 55%),
+      radial-gradient(1px 1px at 92% 88%, oklch(0.9 0.02 268 / .40) 45%, transparent 55%),
+      radial-gradient(1px 1px at 46% 8%, oklch(0.9 0.02 268 / .35) 45%, transparent 55%),
+      radial-gradient(120% 90% at 50% 0%, var(--bg) 0%, var(--bg-deep) 100%);
+    color: var(--ink);
+    min-height:100dvh;
+    display:flex; flex-direction:column;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x:hidden;
+  }
+  .screen{ display:none; flex:1; flex-direction:column; align-items:center; justify-content:center; padding:16px; }
+  .screen.active{ display:flex; animation: screenIn .3s var(--ease-out); }
+  @keyframes screenIn{ from{ opacity:0; transform: translateY(10px); } }
+
+  /* ---------- Menu ---------- */
+  .menu-card{ width:min(92vw, 400px); text-align:center; }
+  .menu-card > *{ animation: rise .5s var(--ease-out) backwards; }
+  .menu-card > :nth-child(2){ animation-delay:40ms; }
+  .menu-card > :nth-child(3){ animation-delay:80ms; }
+  .menu-card > :nth-child(4){ animation-delay:120ms; }
+  .menu-card > :nth-child(5){ animation-delay:160ms; }
+  .menu-card > :nth-child(6){ animation-delay:200ms; }
+  .menu-card > :nth-child(7){ animation-delay:240ms; }
+  @keyframes rise{ from{ opacity:0; transform: translateY(12px); } }
+  .menu-rocket{ width:64px; height:auto; margin-bottom:8px; filter: drop-shadow(0 6px 18px oklch(0.72 0.18 45 / .35)); }
+  h1{ font-size:clamp(2rem, 8vw, 2.6rem); font-weight:800; letter-spacing:-0.02em; text-wrap:balance; }
+  .tagline{ color:var(--muted); margin:6px 0 26px; font-size:0.95rem; }
+  .field{ border:0; margin-bottom:18px; text-align:left; }
+  .field-label{ display:block; font-size:0.8rem; font-weight:600; color:var(--muted); margin-bottom:8px; }
+  .seg{ display:flex; gap:6px; }
+  .seg button{
+    flex:1; padding:10px 6px; border-radius:12px; border:1px solid var(--tile-edge);
+    background:var(--panel); color:var(--ink); font:inherit; font-weight:600; font-size:0.92rem;
+    cursor:pointer; transition: background .15s, border-color .15s, transform .15s var(--ease-out);
+  }
+  .seg button small{ display:block; font-weight:400; font-size:0.72rem; color:var(--muted); margin-top:2px; }
+  .seg button[aria-pressed="true"]{
+    background: oklch(0.30 0.06 85); border-color: var(--fuel-dim);
+  }
+  .seg button[aria-pressed="true"] small{ color: var(--fuel); }
+  #durField{ overflow:hidden; max-height:80px; transition:max-height .3s var(--ease-out), opacity .3s, margin-bottom .3s; }
+  #durField.collapsed{ max-height:0; opacity:0; margin-bottom:0; }
+
+  .btn{
+    font:inherit; font-weight:700; border-radius:14px; cursor:pointer;
+    border:1px solid var(--tile-edge); background:var(--panel); color:var(--ink);
+    padding:12px 18px; transition: transform .15s var(--ease-out), background .15s, box-shadow .3s;
+    touch-action: manipulation;
+  }
+  .btn:active{ transform:scale(0.96); }
+  .btn.primary{
+    background:var(--accent); color:var(--accent-ink); border-color:transparent;
+    box-shadow: 0 4px 20px oklch(0.72 0.18 45 / .30);
+  }
+  .btn.big{ width:100%; padding:15px; font-size:1.1rem; margin-top:4px; }
+  .btn.ghost{ background:transparent; }
+  .btn:disabled{ opacity:.45; cursor:default; }
+  .btn:disabled:active{ transform:none; }
+
+  /* ---------- Game HUD ---------- */
+  #game{ justify-content:flex-start; padding-top:max(12px, env(safe-area-inset-top)); gap:12px; }
+  .hud{
+    width:min(94vw, 520px); display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px;
+  }
+  .chip{ font-size:0.82rem; font-weight:600; color:var(--muted); font-variant-numeric: tabular-nums; }
+  .chip.tick{ animation: tickPop .18s var(--ease-out); }
+  @keyframes tickPop{ 50%{ transform: scale(1.12); } }
+  .hud .right{ text-align:right; }
+  .timer{
+    font-size:1.7rem; font-weight:800; font-variant-numeric: tabular-nums; letter-spacing:0.02em;
+    padding:2px 16px; border-radius:12px; transition: color .3s;
+  }
+  .timer.urgent{ color:var(--danger); animation:pulse 1s ease-in-out infinite; }
+  .timer.infin{ font-size:1.3rem; color:var(--muted); font-weight:600; }
+  @keyframes pulse{ 0%,100%{ transform:scale(1);} 50%{ transform:scale(1.07);} }
+
+  /* ---------- Board ---------- */
+  .board-wrap{ position:relative; width:min(94vw, 520px, calc(100dvh - 235px)); }
+  #board{
+    display:grid; gap:4px; width:100%;
+    background:var(--panel); border:1px solid var(--tile-edge);
+    border-radius:16px; padding:6px;
+  }
+  .cell{
+    position:relative; aspect-ratio:1; border-radius:10px; border:0;
+    background:var(--tile); cursor:pointer; padding:0; overflow:hidden;
+    touch-action: manipulation;
+    transition: background .2s, box-shadow .2s, transform .12s var(--ease-out);
+    animation: dealIn .3s var(--ease-out) backwards;
+    animation-delay: var(--d, 0ms);
+  }
+  @keyframes dealIn{ from{ opacity:0; transform: scale(.9); } }
+  .cell:not(.fixed):active{ transform: scale(.93); }
+  @media (hover:hover) and (pointer:fine){
+    .cell:not(.fixed):hover{ background: oklch(0.28 0.032 268); }
+    .btn.ghost:hover:not(:disabled){ background: var(--panel); border-color: oklch(0.42 0.035 268); }
+    .btn.primary:hover:not(:disabled){ filter: brightness(1.07); }
+    .seg button:hover[aria-pressed="false"]{ border-color: oklch(0.42 0.035 268); }
+  }
+  .cell.fixed{ cursor:default; }
+  .cell.blocker{ background: oklch(0.19 0.025 268); }
+  .cell.sel{ box-shadow: inset 0 0 0 2px var(--fuel); }
+  .cell .tilt{
+    position:absolute; inset:0;
+    transition: transform .22s var(--ease-out);
+    will-change: transform;
+  }
+  .cell svg{ display:block; width:100%; height:100%; }
+  .pipe{ stroke:var(--pipe); stroke-width:15; fill:none; stroke-linecap:round; transition: stroke .25s; }
+  .node{ fill:var(--pipe); transition: fill .25s; }
+  .cell.lit .pipe{ stroke:var(--fuel); filter: drop-shadow(0 0 4px oklch(0.83 0.15 85 / .8)); }
+  .cell.lit .node{ fill:var(--fuel); }
+  .cell.wiggle .tilt{ animation:wiggle .3s ease-in-out; }
+  @keyframes wiggle{ 25%{transform:rotate(var(--a,0deg)) translateX(-3px);} 75%{transform:rotate(var(--a,0deg)) translateX(3px);} }
+  .cell.swapped{ animation:pop .25s var(--ease-out); }
+  @keyframes pop{ 50%{ transform:scale(0.9);} }
+
+  .pad-ring{ fill:none; stroke:var(--tile-edge); stroke-width:5; }
+  .cell.lit .pad-ring{ stroke:var(--fuel-dim); }
+  .planet-body{ fill: oklch(0.62 0.13 190); }
+  .planet-ring{ fill:none; stroke: oklch(0.78 0.09 85); stroke-width:5; }
+  .cell.goal-hit .planet-body{ animation:planetGlow 1s ease-in-out infinite alternate; }
+  @keyframes planetGlow{ to{ filter: drop-shadow(0 0 10px oklch(0.8 0.16 150 / .9)); } }
+  .rock{ fill: oklch(0.34 0.020 60); stroke: oklch(0.42 0.025 60); stroke-width:2; }
+  .crater{ fill: oklch(0.27 0.018 60); }
+
+  /* ---------- Rocket ---------- */
+  #rocket{
+    position:absolute; left:0; top:0; z-index:var(--z-rocket);
+    pointer-events:none; will-change: transform;
+    filter: drop-shadow(0 2px 6px oklch(0 0 0 / .5));
+  }
+  #rocket .flame{ opacity:0; transform-origin:50% 0%; }
+  #rocket.flying .flame{ opacity:1; animation:flick .12s linear infinite alternate; }
+  @keyframes flick{ from{ transform:scaleY(0.75);} to{ transform:scaleY(1.15);} }
+  #rocket.crash svg{ animation:shake .5s ease-in-out; }
+  @keyframes shake{
+    10%,50%,90%{ transform:translateX(-5px); } 30%,70%{ transform:translateX(5px); }
+  }
+  #rocket.warp{ transition: opacity .45s, scale .45s !important; opacity:0; scale:1.6; }
+  #rocket.faded{ opacity:0; transition:opacity .3s; }
+
+  .hint{ font-size:0.85rem; color:var(--muted); text-align:center; min-height:1.2em; }
+  .controls{ display:flex; gap:10px; width:min(94vw, 520px); }
+  #launchBtn{ flex:1.6; font-size:1.05rem; }
+  #launchBtn.ready{ animation:readyGlow 1.4s ease-in-out infinite; }
+  @keyframes readyGlow{ 50%{ box-shadow:0 4px 30px oklch(0.72 0.18 45 / .65);} }
+  #menuBtn,#resetBtn,#checkBtn{ flex:1; }
+  .hidden{ display:none !important; }
+  @media (max-width:430px){
+    .btn{ padding:12px 6px; font-size:0.92rem; }
+    #launchBtn{ font-size:1rem; }
+  }
+
+  /* ---------- Overlay ---------- */
+  .overlay{
+    position:fixed; inset:0; z-index:var(--z-overlay);
+    display:flex; align-items:center; justify-content:center; padding:20px;
+    background: oklch(0.10 0.02 268 / .72);
+    backdrop-filter: blur(3px);
+    opacity:1; transition:opacity .3s;
+  }
+  .overlay.hidden{ opacity:0; pointer-events:none; }
+  .panel{
+    background:var(--panel); border:1px solid var(--tile-edge); border-radius:20px;
+    padding:28px 24px; width:min(92vw, 360px); text-align:center;
+    transform:translateY(0); transition:transform .35s var(--ease-out);
+  }
+  .overlay.hidden .panel{ transform:translateY(12px) scale(.98); }
+  .panel h2{ font-size:1.6rem; font-weight:800; letter-spacing:-0.01em; margin-bottom:4px; text-wrap:balance; }
+  .panel .sub{ color:var(--muted); font-size:0.92rem; margin-bottom:18px; }
+  .stats{ display:flex; justify-content:center; gap:26px; margin-bottom:20px; }
+  .stat b{ display:block; font-size:1.5rem; font-variant-numeric:tabular-nums; }
+  .stat span{ font-size:0.75rem; color:var(--muted); font-weight:600; }
+  .stat.best b{ color:var(--fuel); }
+  .newbest{ color:var(--good); font-weight:700; font-size:0.85rem; margin:-10px 0 16px; }
+  .bar{ height:10px; border-radius:6px; background:var(--tile); overflow:hidden; margin:0 8px 8px; }
+  .bar i{ display:block; height:100%; border-radius:6px; background:var(--fuel); transition:width .8s var(--ease-out); }
+  .pct{ font-size:2.2rem; font-weight:800; font-variant-numeric:tabular-nums; margin-bottom:2px; }
+  .pct-label{ color:var(--muted); font-size:0.85rem; margin-bottom:18px; }
+  .panel .row{ display:flex; gap:10px; }
+  .panel .row .btn{ flex:1; }
+
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{ animation-duration:0.01ms !important; transition-duration:0.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ Mode select ============ -->
+<section id="menu" class="screen active">
+  <div class="menu-card">
+    <svg class="menu-rocket" viewBox="0 0 40 64" aria-hidden="true">
+      <path d="M20 2 C28 13 31 26 31 38 L26 45 H14 L9 38 C9 26 12 13 20 2 Z" fill="oklch(0.9 0.01 268)"/>
+      <circle cx="20" cy="24" r="4.5" fill="oklch(0.62 0.13 190)"/>
+      <path d="M9 37 L1 51 L12 46 Z" fill="oklch(0.72 0.18 45)"/>
+      <path d="M31 37 L39 51 L28 46 Z" fill="oklch(0.72 0.18 45)"/>
+      <path d="M15 48 C15 56 20 63 20 63 C20 63 25 56 25 48 Z" fill="oklch(0.83 0.15 85)"/>
+    </svg>
+    <h1>Rocket Route</h1>
+    <p class="tagline">Spin the tiles, connect the fuel line, and launch.</p>
+
+    <fieldset class="field">
+      <span class="field-label">Difficulty</span>
+      <div class="seg" id="diffSeg">
+        <button data-diff="easy" aria-pressed="true">Easy<small>5×5 grid</small></button>
+        <button data-diff="medium" aria-pressed="false">Medium<small>7×7 grid</small></button>
+        <button data-diff="hard" aria-pressed="false">Hard<small>9×9 grid</small></button>
+      </div>
+    </fieldset>
+
+    <fieldset class="field">
+      <span class="field-label">Mode</span>
+      <div class="seg" id="modeSeg">
+        <button data-mode="relaxed" aria-pressed="true">Relaxed<small>no clock</small></button>
+        <button data-mode="timed" aria-pressed="false">Timed<small>race the clock</small></button>
+      </div>
+    </fieldset>
+
+    <fieldset class="field collapsed" id="durField">
+      <span class="field-label">Time limit</span>
+      <div class="seg" id="durSeg">
+        <button data-dur="2" aria-pressed="true">2 minutes</button>
+        <button data-dur="3" aria-pressed="false">3 minutes</button>
+      </div>
+    </fieldset>
+
+    <button id="startBtn" class="btn primary big">Play</button>
+  </div>
+</section>
+
+<!-- ============ Game ============ -->
+<section id="game" class="screen">
+  <header class="hud">
+    <div class="chip" id="levelChip">Lv 1 · Easy</div>
+    <div class="timer infin" id="timer">∞</div>
+    <div class="chip right" id="movesChip">0 moves</div>
+  </header>
+
+  <div class="board-wrap">
+    <div id="board" role="grid" aria-label="puzzle board"></div>
+    <div id="rocket" aria-hidden="true">
+      <svg viewBox="0 0 40 64">
+        <g class="flame" style="transform-origin:20px 46px">
+          <path d="M15 46 C15 55 20 63 20 63 C20 63 25 55 25 46 Z" fill="oklch(0.83 0.15 85)"/>
+          <path d="M17.5 46 C17.5 52 20 58 20 58 C20 58 22.5 52 22.5 46 Z" fill="oklch(0.72 0.18 45)"/>
+        </g>
+        <path d="M20 2 C28 13 31 26 31 38 L26 45 H14 L9 38 C9 26 12 13 20 2 Z" fill="oklch(0.9 0.01 268)"/>
+        <circle cx="20" cy="24" r="4.5" fill="oklch(0.62 0.13 190)"/>
+        <path d="M9 37 L1 51 L12 46 Z" fill="oklch(0.72 0.18 45)"/>
+        <path d="M31 37 L39 51 L28 46 Z" fill="oklch(0.72 0.18 45)"/>
+      </svg>
+    </div>
+  </div>
+
+  <p class="hint" id="hint"></p>
+
+  <div class="controls">
+    <button id="menuBtn" class="btn ghost">Menu</button>
+    <button id="checkBtn" class="btn ghost hidden">Check ·3</button>
+    <button id="launchBtn" class="btn primary">Launch</button>
+    <button id="resetBtn" class="btn ghost">Reset</button>
+  </div>
+</section>
+
+<!-- ============ Overlay ============ -->
+<div class="overlay hidden" id="overlay">
+  <div class="panel" id="panel"></div>
+</div>
+
+<script>
+'use strict';
+
+/* ────────────────────────────── Config ──────────────────────────────
+   interaction: 'rotate' — tap a tile to rotate it 90° clockwise
+                'swap'   — tap a tile, then an adjacent tile, to swap them
+                           (tile orientations are fixed in swap mode)      */
+const CONFIG = { interaction: 'rotate' };
+
+/* ─────────────────────────── Core helpers ─────────────────────────── */
+const N=0, E=1, S=2, W=3;
+const DR = [-1, 0, 1, 0];
+const DC = [ 0, 1, 0,-1];
+const OPP = d => (d + 2) % 4;
+const BASE = { straight:[N,S], corner:[N,E], tee:[W,N,E] };
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const randInt = n => Math.floor(Math.random() * n);
+const shuffle = a => { for (let i=a.length-1; i>0; i--){ const j=randInt(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+
+function conns(t){
+  if (t.type === 'blocker') return [];
+  if (t.type === 'start' || t.type === 'goal') return [t.dir];
+  return BASE[t.type].map(d => (d + t.rot) % 4);
+}
+function rotFor(type, dirs){
+  const want = [...dirs].sort().join('');
+  for (let r=0; r<4; r++){
+    if (BASE[type].map(d => (d+r)%4).sort().join('') === want) return r;
+  }
+  return 0;
+}
+function dirTo(a, b){
+  if (b[0] < a[0]) return N;
+  if (b[1] > a[1]) return E;
+  if (b[0] > a[0]) return S;
+  return W;
+}
+
+/* ──────────────────────── Level generation ────────────────────────
+   Guarantees solvability: carve a real start→goal path, type every
+   tile so the path is connected, add decoy branches and blockers,
+   THEN scramble (rotations, or adjacent swaps in swap mode).        */
+const DIFF = {
+  easy:   { size:5, decoys:1, tail:2, blockP:0.10, teeW:0.08 },
+  medium: { size:7, decoys:3, tail:3, blockP:0.14, teeW:0.20 },
+  hard:   { size:9, decoys:5, tail:4, blockP:0.16, teeW:0.30 },
+};
+
+function genPath(size, start, goal){
+  const visited = new Set([start[0]*size + start[1]]);
+  const path = [start];
+  let iters = 0;
+  function step(r, c){
+    if (++iters > 30000) return false;
+    if (r === goal[0] && c === goal[1]) return true;
+    const order = [N,E,S,W]
+      .map(d => {
+        const toward = (d===E && c<goal[1]) || (d===N && r>goal[0]) || (d===S && r<goal[0]);
+        return { d, w: Math.random() - (toward ? 0.35 : 0) };
+      })
+      .sort((a,b) => a.w - b.w);
+    for (const {d} of order){
+      const nr = r+DR[d], nc = c+DC[d];
+      if (nr<0 || nr>=size || nc<0 || nc>=size) continue;
+      const id = nr*size + nc;
+      if (visited.has(id)) continue;
+      visited.add(id); path.push([nr,nc]);
+      if (step(nr,nc)) return true;
+      path.pop(); visited.delete(id);
+    }
+    return false;
+  }
+  return step(start[0], start[1]) ? path : null;
+}
+
+function generate(diffKey){
+  const D = DIFF[diffKey], size = D.size;
+  let path = null, start, goal;
+  while (!path){
+    start = [randInt(size), 0];
+    goal  = [randInt(size), size-1];
+    path  = genPath(size, start, goal);
+  }
+  const grid = Array.from({length:size}, () => Array(size).fill(null));
+  const used = new Set(path.map(([r,c]) => r*size + c));
+
+  // Type the solution path
+  for (let i=0; i<path.length; i++){
+    const [r,c] = path[i];
+    if (i === 0){
+      grid[r][c] = { type:'start', dir:dirTo(path[0], path[1]), rot:0, fixed:true };
+    } else if (i === path.length-1){
+      grid[r][c] = { type:'goal', dir:dirTo(path[i], path[i-1]), rot:0, fixed:true };
+    } else {
+      const a = dirTo(path[i], path[i-1]), b = dirTo(path[i], path[i+1]);
+      const type = OPP(a) === b ? 'straight' : 'corner';
+      grid[r][c] = { type, rot:rotFor(type, [a,b]), fixed:false };
+    }
+  }
+
+  // Decoy branches: upgrade path tiles to tees, grow dead-end tails
+  const candidates = shuffle(path.slice(1, -1).map((_, i) => i+1));
+  let placed = 0;
+  for (const i of candidates){
+    if (placed >= D.decoys) break;
+    const [r,c] = path[i], t = grid[r][c];
+    if (t.type === 'tee') continue;
+    const free = [N,E,S,W].filter(d => {
+      const nr=r+DR[d], nc=c+DC[d];
+      return nr>=0 && nr<size && nc>=0 && nc<size && !used.has(nr*size+nc);
+    });
+    if (!free.length) continue;
+    const d = free[randInt(free.length)];
+    grid[r][c] = { type:'tee', rot:rotFor('tee', [...conns(t), d]), fixed:false };
+    // tail
+    let entry = OPP(d), tr = r+DR[d], tc = c+DC[d];
+    const len = 1 + randInt(D.tail);
+    for (let s=0; s<len; s++){
+      used.add(tr*size + tc);
+      const exits = [N,E,S,W].filter(x => x !== entry).filter(x => {
+        const nr=tr+DR[x], nc=tc+DC[x];
+        return nr>=0 && nr<size && nc>=0 && nc<size && !used.has(nr*size+nc);
+      });
+      const last = (s === len-1) || !exits.length;
+      const others = [N,E,S,W].filter(x => x !== entry);
+      const exit = last ? others[randInt(others.length)] : exits[randInt(exits.length)];
+      const type = OPP(entry) === exit ? 'straight' : 'corner';
+      grid[tr][tc] = { type, rot:rotFor(type, [entry, exit]), fixed:false };
+      if (last) break;
+      entry = OPP(exit); tr += DR[exit]; tc += DC[exit];
+    }
+    placed++;
+  }
+
+  // Fill the rest: blockers + random noise tiles
+  for (let r=0; r<size; r++) for (let c=0; c<size; c++){
+    if (grid[r][c]) continue;
+    if (Math.random() < D.blockP){
+      grid[r][c] = { type:'blocker', rot:0, fixed:true };
+    } else {
+      const roll = Math.random();
+      const type = roll < D.teeW ? 'tee' : roll < 0.5 + D.teeW/2 ? 'corner' : 'straight';
+      grid[r][c] = { type, rot:randInt(4), fixed:false };
+    }
+  }
+
+  const L = {
+    size, grid, start, goal,
+    startId: start[0]*size + start[1],
+    goalId:  goal[0]*size + goal[1],
+    baseDist: Math.abs(start[0]-goal[0]) + Math.abs(start[1]-goal[1]),
+  };
+
+  // Scramble — reversible moves only, so the level stays solvable
+  if (CONFIG.interaction === 'rotate'){
+    for (const row of grid) for (const t of row) if (!t.fixed) t.rot = randInt(4);
+    let guard = 0;
+    while (isSolved(L) && guard++ < 20){
+      const [r,c] = path[1 + randInt(path.length-2)];
+      if (!grid[r][c].fixed) grid[r][c].rot = (grid[r][c].rot + 1) % 4;
+    }
+  } else {
+    const trySwap = () => {
+      const r=randInt(size), c=randInt(size), d=randInt(4);
+      const nr=r+DR[d], nc=c+DC[d];
+      if (nr<0 || nr>=size || nc<0 || nc>=size) return;
+      if (grid[r][c].fixed || grid[nr][nc].fixed) return;
+      [grid[r][c], grid[nr][nc]] = [grid[nr][nc], grid[r][c]];
+    };
+    for (let i=0; i<size*size*3; i++) trySwap();
+    let guard = 0;
+    while (isSolved(L) && guard++ < 50) trySwap();
+  }
+
+  L.initial = grid.map(row => row.map(t => ({...t})));
+  return L;
+}
+
+/* ─────────────────────── Flow / validation ─────────────────────── */
+function computeFlow(L){
+  const { size, grid, startId } = L;
+  const dist = new Map([[startId, 0]]);
+  const parent = new Map();
+  const q = [startId];
+  while (q.length){
+    const id = q.shift();
+    const r = Math.floor(id/size), c = id%size;
+    for (const d of conns(grid[r][c])){
+      const nr=r+DR[d], nc=c+DC[d];
+      if (nr<0 || nr>=size || nc<0 || nc>=size) continue;
+      const nid = nr*size + nc;
+      if (dist.has(nid)) continue;
+      if (!conns(grid[nr][nc]).includes(OPP(d))) continue;
+      dist.set(nid, dist.get(id)+1);
+      parent.set(nid, id);
+      q.push(nid);
+    }
+  }
+  return { dist, parent };
+}
+function isSolved(L){ return computeFlow(L).dist.has(L.goalId); }
+
+function progressPct(L, dist){
+  if (dist.has(L.goalId)) return 100;
+  let best = Infinity;
+  for (const id of dist.keys()){
+    const r = Math.floor(id/L.size), c = id%L.size;
+    best = Math.min(best, Math.abs(r-L.goal[0]) + Math.abs(c-L.goal[1]));
+  }
+  return Math.max(0, Math.min(99, Math.round(100 * (1 - best/L.baseDist))));
+}
+
+/* ──────────────────────────── Game state ──────────────────────────── */
+const $ = id => document.getElementById(id);
+const boardEl = $('board'), rocketEl = $('rocket'), timerEl = $('timer');
+const launchBtn = $('launchBtn'), checkBtn = $('checkBtn');
+const overlayEl = $('overlay'), panelEl = $('panel');
+
+const CHECKS_PER_LEVEL = 3;      // medium: route-check flashes per level
+const ATTEMPTS_PER_LEVEL = 3;    // hard: failed launches allowed per level
+
+const state = {
+  diff:'easy', mode:'relaxed', durMin:2,
+  level:1, moves:0, L:null,
+  timerId:null, endTime:0, remaining:0,
+  locked:false, animating:false,
+  sel:null,                       // selected cell in swap mode
+  bestTimes:{},                   // per-level best (ms remaining), lives while page is open
+  checksLeft:CHECKS_PER_LEVEL, attemptsLeft:ATTEMPTS_PER_LEVEL, flashId:null,
+  rocketAngle:0, cellEls:[],
+};
+
+/* ─────────────────────────── Menu wiring ─────────────────────────── */
+function segWire(segId, attr, cb){
+  $(segId).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $(segId).querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x===b));
+    cb(b.dataset[attr]);
+  });
+}
+segWire('diffSeg', 'diff', v => state.diff = v);
+segWire('modeSeg', 'mode', v => {
+  state.mode = v;
+  $('durField').classList.toggle('collapsed', v !== 'timed');
+});
+segWire('durSeg', 'dur', v => state.durMin = +v);
+
+$('startBtn').addEventListener('click', () => { state.level = 1; startLevel(generate(state.diff)); });
+$('menuBtn').addEventListener('click', () => { stopTimer(); showScreen('menu'); });
+$('resetBtn').addEventListener('click', resetBoard);
+launchBtn.addEventListener('click', launch);
+checkBtn.addEventListener('click', checkRoute);
+
+function showScreen(id){
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  hideOverlay();
+}
+
+/* ─────────────────────────── Level setup ─────────────────────────── */
+function startLevel(L){
+  state.L = L;
+  state.moves = 0;
+  state.locked = false;
+  state.animating = false;
+  state.sel = null;
+  if (state.flashId){ clearTimeout(state.flashId); state.flashId = null; }
+  state.checksLeft = CHECKS_PER_LEVEL;
+  state.attemptsLeft = ATTEMPTS_PER_LEVEL;
+  showScreen('game');
+  renderBoard();
+  updateHUD();
+  updateFlowUI();
+  checkBtn.classList.toggle('hidden', state.diff !== 'medium');
+  updateCheckBtn();
+  updateLaunchBtn();
+  const base = CONFIG.interaction === 'rotate'
+    ? 'Tap a tile to rotate it'
+    : 'Tap two adjacent tiles to swap them';
+  $('hint').textContent = state.diff === 'medium'
+    ? base + '. Check lights the route for 2 seconds'
+    : state.diff === 'hard'
+      ? base + '. No previews, three launch attempts'
+      : base;
+  startTimer();
+  requestAnimationFrame(() => placeRocket(true));
+}
+
+function resetBoard(){
+  if (state.animating) return;
+  const L = state.L;
+  L.grid = L.initial.map(row => row.map(t => ({...t})));
+  state.moves = 0;
+  state.sel = null;
+  if (state.flashId){ clearTimeout(state.flashId); state.flashId = null; }
+  if (state.locked){          // retry after time's up / out of attempts: fresh start
+    state.locked = false;
+    state.checksLeft = CHECKS_PER_LEVEL;
+    state.attemptsLeft = ATTEMPTS_PER_LEVEL;
+    startTimer();
+  }
+  updateCheckBtn();
+  updateLaunchBtn();
+  renderBoard();
+  updateHUD();
+  updateFlowUI();
+  placeRocket(true);
+}
+
+/* ─────────────────────────── Rendering ─────────────────────────── */
+const TILE_SVGS = {
+  straight: '<path class="pipe" d="M50 -2 V102"/>',
+  corner:   '<path class="pipe" d="M50 -2 Q50 50 102 50"/>',
+  tee:      '<path class="pipe" d="M-2 50 H102 M50 50 V-2"/><circle class="node" cx="50" cy="50" r="9"/>',
+  start:    '<path class="pipe" d="M50 50 V-2"/><circle class="pad-ring" cx="50" cy="50" r="26"/><circle class="node" cx="50" cy="50" r="9"/>',
+  goal:     '<path class="pipe" d="M50 50 V-2"/><ellipse class="planet-ring" cx="50" cy="52" rx="34" ry="11" transform="rotate(-18 50 52)"/><circle class="planet-body" cx="50" cy="52" r="20"/>',
+  blocker:  '<path class="rock" d="M28 42 L44 24 L68 28 L80 48 L72 72 L46 80 L24 66 Z"/><circle class="crater" cx="44" cy="46" r="7"/><circle class="crater" cx="62" cy="60" r="5"/><circle class="crater" cx="55" cy="38" r="3.5"/>',
+};
+
+function renderBoard(){
+  const { size, grid } = state.L;
+  boardEl.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  boardEl.innerHTML = '';
+  state.cellEls = [];
+  for (let r=0; r<size; r++) for (let c=0; c<size; c++){
+    const t = grid[r][c];
+    const cell = document.createElement('button');
+    cell.className = 'cell' + (t.fixed ? ' fixed' : '') + (t.type === 'blocker' ? ' blocker' : '');
+    cell.style.setProperty('--d', (r + c) * 16 + 'ms');
+    cell.setAttribute('aria-label', `${t.type} tile, row ${r+1}, column ${c+1}`);
+    cell.innerHTML = tileHTML(t);
+    cell.addEventListener('click', () => onCellTap(r, c));
+    boardEl.appendChild(cell);
+    state.cellEls.push(cell);
+  }
+}
+function tileHTML(t){
+  const angle = (t.type==='start' || t.type==='goal') ? t.dir*90 : t.rot*90;
+  t.angle = angle;   // cumulative display angle for smooth rotation
+  return `<div class="tilt" style="--a:${angle}deg; transform:rotate(${angle}deg)">
+    <svg viewBox="0 0 100 100" aria-hidden="true">${TILE_SVGS[t.type]}</svg></div>`;
+}
+function refreshCell(r, c){
+  const { size, grid } = state.L;
+  const cell = state.cellEls[r*size + c], t = grid[r][c];
+  cell.className = 'cell' + (t.fixed ? ' fixed' : '') + (t.type === 'blocker' ? ' blocker' : '');
+  cell.innerHTML = tileHTML(t);
+  cell.classList.add('swapped');
+}
+
+/* ─────────────────────────── Interaction ─────────────────────────── */
+function onCellTap(r, c){
+  if (state.locked || state.animating) return;
+  const { grid, size } = state.L;
+  const t = grid[r][c];
+  const cell = state.cellEls[r*size + c];
+
+  if (t.fixed){
+    cell.classList.remove('wiggle'); void cell.offsetWidth; cell.classList.add('wiggle');
+    return;
+  }
+
+  if (CONFIG.interaction === 'rotate'){
+    t.rot = (t.rot + 1) % 4;
+    t.angle = (t.angle ?? 0) + 90;
+    const tilt = cell.querySelector('.tilt');
+    tilt.style.setProperty('--a', t.angle + 'deg');
+    tilt.style.transform = `rotate(${t.angle}deg)`;
+    bumpMove();
+  } else {
+    if (state.sel === null){
+      state.sel = [r, c];
+      cell.classList.add('sel');
+      return;
+    }
+    const [sr, sc] = state.sel;
+    state.cellEls[sr*size + sc].classList.remove('sel');
+    if (sr === r && sc === c){ state.sel = null; return; }
+    if (Math.abs(sr-r) + Math.abs(sc-c) === 1){
+      [grid[sr][sc], grid[r][c]] = [grid[r][c], grid[sr][sc]];
+      refreshCell(sr, sc); refreshCell(r, c);
+      state.sel = null;
+      bumpMove();
+    } else {
+      state.sel = [r, c];
+      cell.classList.add('sel');
+    }
+  }
+}
+function bumpMove(){
+  state.moves++;
+  updateHUD();
+  updateFlowUI();   // on medium/hard this also wipes any stale Check flash
+  const chip = $('movesChip');
+  chip.classList.remove('tick'); void chip.offsetWidth; chip.classList.add('tick');
+}
+
+/* Route feedback by difficulty:
+   easy   — live highlighting, Launch glows when the route is complete
+   medium — dark board; the Check button flashes the connected route for 2s (3 per level)
+   hard   — dark board, no hints; the launch itself is the only feedback     */
+function applyLit(dist){
+  const n = state.L.size * state.L.size;
+  for (let i=0; i<n; i++) state.cellEls[i].classList.toggle('lit', dist.has(i));
+}
+function clearLit(){
+  if (state.flashId){ clearTimeout(state.flashId); state.flashId = null; }
+  state.cellEls.forEach(el => el.classList.remove('lit'));
+}
+function updateFlowUI(){
+  if (state.diff === 'easy'){
+    const { dist } = computeFlow(state.L);
+    applyLit(dist);
+    launchBtn.classList.toggle('ready', dist.has(state.L.goalId));
+  } else {
+    clearLit();
+    launchBtn.classList.remove('ready');
+  }
+}
+
+function checkRoute(){
+  if (state.locked || state.animating || state.checksLeft <= 0) return;
+  state.checksLeft--;
+  updateCheckBtn();
+  if (state.flashId) clearTimeout(state.flashId);
+  applyLit(computeFlow(state.L).dist);
+  state.flashId = setTimeout(() => { state.flashId = null; clearLit(); }, 2000);
+}
+function updateCheckBtn(){
+  checkBtn.textContent = `Check ·${state.checksLeft}`;
+  checkBtn.disabled = state.checksLeft <= 0;
+}
+function updateLaunchBtn(){
+  launchBtn.textContent = state.diff === 'hard' ? `Launch ·${state.attemptsLeft}` : 'Launch';
+}
+
+function updateHUD(){
+  const diffName = state.diff[0].toUpperCase() + state.diff.slice(1);
+  $('levelChip').textContent = `Lv ${state.level} · ${diffName}`;
+  $('movesChip').textContent = `${state.moves} move${state.moves === 1 ? '' : 's'}`;
+}
+
+/* ─────────────────────────── Timer ─────────────────────────── */
+const fmt = ms => {
+  const s = Math.max(0, Math.ceil(ms/1000));
+  return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+};
+function startTimer(){
+  stopTimer();
+  if (state.mode !== 'timed'){
+    timerEl.textContent = '∞';
+    timerEl.className = 'timer infin';
+    return;
+  }
+  timerEl.className = 'timer';
+  state.endTime = Date.now() + state.durMin * 60000;
+  const tick = () => {
+    state.remaining = state.endTime - Date.now();
+    timerEl.textContent = fmt(state.remaining);
+    timerEl.classList.toggle('urgent', state.remaining < 30000 && state.remaining > 0);
+    if (state.remaining <= 0){
+      stopTimer();
+      timerEl.textContent = '0:00';
+      if (state.animating) state.timeUpPending = true;
+      else timeUp();
+    }
+  };
+  tick();
+  state.timerId = setInterval(tick, 200);
+}
+function stopTimer(){
+  if (state.timerId){ clearInterval(state.timerId); state.timerId = null; }
+}
+
+function timeUp(){
+  state.locked = true;
+  state.timeUpPending = false;
+  const { dist } = computeFlow(state.L);
+  const pct = progressPct(state.L, dist);
+  panelEl.innerHTML = `
+    <h2>Time&rsquo;s up</h2>
+    <p class="sub">The rocket never left the pad.</p>
+    <div class="pct">${pct}%</div>
+    <div class="pct-label">of the route was connected</div>
+    <div class="bar"><i style="width:0%"></i></div>
+    <div style="height:14px"></div>
+    <div class="row">
+      <button class="btn ghost" id="ovMenu">Menu</button>
+      <button class="btn primary" id="ovRetry">Retry</button>
+    </div>`;
+  showOverlay();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    panelEl.querySelector('.bar i').style.width = pct + '%';
+  }));
+  $('ovMenu').onclick = () => showScreen('menu');
+  $('ovRetry').onclick = () => { hideOverlay(); resetBoard(); };
+}
+
+/* ─────────────────────────── Rocket & launch ─────────────────────────── */
+function cellCenter(r, c){
+  const size = state.L.size;
+  const cell = state.cellEls[r*size + c];
+  const b = boardEl.getBoundingClientRect(), k = cell.getBoundingClientRect();
+  return [k.left - b.left + k.width/2, k.top - b.top + k.height/2, k.width];
+}
+function placeRocket(instant){
+  const [sr, sc] = state.L.start;
+  const [x, y, w] = cellCenter(sr, sc);
+  const R = w * 0.62;
+  rocketEl.style.width = R + 'px';
+  rocketEl.style.height = R * 1.6 + 'px';
+  rocketEl.style.marginLeft = -R/2 + 'px';
+  rocketEl.style.marginTop = -R*0.8 + 'px';
+  state.rocketAngle = state.L.grid[sr][sc].dir * 90;
+  if (instant) rocketEl.style.transition = 'none';
+  rocketEl.className = '';
+  rocketEl.style.opacity = '1';
+  rocketEl.style.scale = '1';
+  rocketEl.style.transform = `translate(${x}px, ${y}px) rotate(${state.rocketAngle}deg)`;
+  if (instant) requestAnimationFrame(() => rocketEl.style.transition = '');
+}
+addEventListener('resize', () => {
+  if (state.L && !state.animating && $('game').classList.contains('active')) placeRocket(true);
+});
+
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+async function launch(){
+  if (state.locked || state.animating || !state.L) return;
+  if (state.diff !== 'easy') clearLit();   // cancel any Check flash before flying
+  const L = state.L;
+  const { dist, parent } = computeFlow(L);
+  const solved = dist.has(L.goalId);
+
+  // Route: to the goal if solved, else to the farthest reachable tile
+  let targetId = L.goalId;
+  if (!solved){
+    let bestD = -1, bestMan = Infinity;
+    for (const [id, d] of dist){
+      const r = Math.floor(id/L.size), c = id%L.size;
+      const man = Math.abs(r-L.goal[0]) + Math.abs(c-L.goal[1]);
+      if (d > bestD || (d === bestD && man < bestMan)){ bestD = d; bestMan = man; targetId = id; }
+    }
+  }
+  const route = [];
+  for (let id = targetId; id !== undefined; id = parent.get(id)) route.unshift(id);
+
+  state.animating = true;
+  launchBtn.disabled = true;
+  const stepMs = REDUCED ? 40 : 165;
+  rocketEl.classList.add('flying');
+  rocketEl.style.transition = `transform ${stepMs}ms linear`;
+
+  for (let i=1; i<route.length; i++){
+    const pr = Math.floor(route[i-1]/L.size), pc = route[i-1]%L.size;
+    const r  = Math.floor(route[i]/L.size),  c  = route[i]%L.size;
+    const d  = dirTo([pr,pc], [r,c]);
+    const target = d*90;
+    const delta = ((target - state.rocketAngle) % 360 + 540) % 360 - 180;
+    state.rocketAngle += delta;
+    const [x, y] = cellCenter(r, c);
+    rocketEl.style.transform = `translate(${x}px, ${y}px) rotate(${state.rocketAngle}deg)`;
+    await sleep(stepMs);
+  }
+  rocketEl.classList.remove('flying');
+
+  if (solved){
+    stopTimer();
+    state.cellEls[L.goalId].classList.add('goal-hit');
+    rocketEl.classList.add('warp');
+    await sleep(REDUCED ? 50 : 500);
+    levelComplete();
+  } else {
+    rocketEl.classList.add('crash');
+    await sleep(REDUCED ? 50 : 550);
+    rocketEl.classList.add('faded');
+    await sleep(REDUCED ? 0 : 320);
+    placeRocket(true);
+    state.animating = false;
+    launchBtn.disabled = false;
+    if (state.timeUpPending){ timeUp(); return; }
+    if (state.diff === 'hard'){
+      state.attemptsLeft--;
+      updateLaunchBtn();
+      if (state.attemptsLeft <= 0){ outOfAttempts(); return; }
+    }
+    return;
+  }
+  state.animating = false;
+  launchBtn.disabled = false;
+}
+
+function outOfAttempts(){
+  state.locked = true;
+  const { dist } = computeFlow(state.L);
+  const pct = progressPct(state.L, dist);
+  panelEl.innerHTML = `
+    <h2>Out of fuel</h2>
+    <p class="sub">Three failed launches. The tanks are dry.</p>
+    <div class="pct">${pct}%</div>
+    <div class="pct-label">of the route was connected</div>
+    <div class="bar"><i style="width:0%"></i></div>
+    <div style="height:14px"></div>
+    <div class="row">
+      <button class="btn ghost" id="ovMenu">Menu</button>
+      <button class="btn primary" id="ovRetry">Retry</button>
+    </div>`;
+  showOverlay();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    panelEl.querySelector('.bar i').style.width = pct + '%';
+  }));
+  $('ovMenu').onclick = () => showScreen('menu');
+  $('ovRetry').onclick = () => { hideOverlay(); resetBoard(); };
+}
+
+/* ─────────────────────────── Completion ─────────────────────────── */
+function levelComplete(){
+  state.locked = true;
+  const timed = state.mode === 'timed';
+  const key = `${state.diff}:L${state.level}:${state.durMin}`;
+  let bestLine = '', newBest = false;
+  if (timed){
+    const prev = state.bestTimes[key];
+    if (prev === undefined || state.remaining > prev){
+      state.bestTimes[key] = state.remaining;
+      newBest = true;
+    }
+    bestLine = fmt(state.bestTimes[key]);
+  }
+  panelEl.innerHTML = `
+    <h2>Orbit reached!</h2>
+    <p class="sub">Level ${state.level} complete</p>
+    <div class="stats">
+      <div class="stat"><b>${state.moves}</b><span>MOVES</span></div>
+      ${timed ? `
+        <div class="stat"><b>${fmt(state.remaining)}</b><span>TIME LEFT</span></div>
+        <div class="stat best"><b>${bestLine}</b><span>BEST</span></div>` : ''}
+    </div>
+    ${timed && newBest ? '<div class="newbest">★ New best time</div>' : ''}
+    <div class="row">
+      <button class="btn ghost" id="ovMenu">Menu</button>
+      <button class="btn primary" id="ovNext">Next level</button>
+    </div>`;
+  showOverlay();
+  $('ovMenu').onclick = () => showScreen('menu');
+  $('ovNext').onclick = () => {
+    state.level++;
+    hideOverlay();
+    startLevel(generate(state.diff));
+  };
+}
+
+function showOverlay(){ overlayEl.classList.remove('hidden'); }
+function hideOverlay(){ overlayEl.classList.add('hidden'); }
+</script>
+</body>
+</html>
