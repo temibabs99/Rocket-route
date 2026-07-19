@@ -328,7 +328,7 @@ const N=0, E=1, S=2, W=3;
 const DR = [-1, 0, 1, 0];
 const DC = [ 0, 1, 0,-1];
 const OPP = d => (d + 2) % 4;
-const BASE = { straight:[N,S], corner:[N,E], tee:[W,N,E] };
+const BASE = { straight:[N,S], corner:[N,E], tee:[W,N,E], start:[N], goal:[N] };
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const randInt = n => Math.floor(Math.random() * n);
@@ -336,7 +336,6 @@ const shuffle = a => { for (let i=a.length-1; i>0; i--){ const j=randInt(i+1); [
 
 function conns(t){
   if (t.type === 'blocker') return [];
-  if (t.type === 'start' || t.type === 'goal') return [t.dir];
   return BASE[t.type].map(d => (d + t.rot) % 4);
 }
 function rotFor(type, dirs){
@@ -357,13 +356,18 @@ function dirTo(a, b){
    Guarantees solvability: carve a real start→goal path, type every
    tile so the path is connected, add decoy branches and blockers,
    THEN scramble (rotations, or adjacent swaps in swap mode).        */
+/* bias:        pull toward the goal while carving the path (0 = free wandering)
+   minLen:      shortest acceptable solution path, forces doubling back
+   checks:      route-check flashes per level (0 = launch is the only feedback)
+   minFeasible: reject boards where ANY buildable route is shorter than this,
+                so shortcut bypasses around the winding path don't exist */
 const DIFF = {
-  easy:   { size:5, decoys:1, tail:2, blockP:0.10, teeW:0.08 },
-  medium: { size:7, decoys:3, tail:3, blockP:0.14, teeW:0.20 },
-  hard:   { size:9, decoys:5, tail:4, blockP:0.16, teeW:0.30 },
+  easy:   { size:5, decoys:1, tail:2, blockP:0.10, teeW:0.08, bias:0.35, minLen:8,  checks:3 },
+  medium: { size:7, decoys:4, tail:4, blockP:0.45, teeW:0.10, bias:0.08, minLen:16, checks:2, minFeasible:16 },
+  hard:   { size:9, decoys:6, tail:5, blockP:0.50, teeW:0.10, bias:0.05, minLen:24, checks:0, minFeasible:24 },
 };
 
-function genPath(size, start, goal){
+function genPath(size, start, goal, bias){
   const visited = new Set([start[0]*size + start[1]]);
   const path = [start];
   let iters = 0;
@@ -373,7 +377,7 @@ function genPath(size, start, goal){
     const order = [N,E,S,W]
       .map(d => {
         const toward = (d===E && c<goal[1]) || (d===N && r>goal[0]) || (d===S && r<goal[0]);
-        return { d, w: Math.random() - (toward ? 0.35 : 0) };
+        return { d, w: Math.random() - (toward ? bias : 0) };
       })
       .sort((a,b) => a.w - b.w);
     for (const {d} of order){
@@ -390,13 +394,15 @@ function genPath(size, start, goal){
   return step(start[0], start[1]) ? path : null;
 }
 
-function generate(diffKey){
+function buildBoard(diffKey){
   const D = DIFF[diffKey], size = D.size;
   let path = null, start, goal;
-  while (!path){
-    start = [randInt(size), 0];
-    goal  = [randInt(size), size-1];
-    path  = genPath(size, start, goal);
+  for (let a = 0; a < 60; a++){
+    const s = [randInt(size), 0], g = [randInt(size), size-1];
+    const p = genPath(size, s, g, D.bias);
+    if (!p) continue;
+    if (!path || p.length > path.length){ path = p; start = s; goal = g; }
+    if (path.length >= D.minLen) break;
   }
   const grid = Array.from({length:size}, () => Array(size).fill(null));
   const used = new Set(path.map(([r,c]) => r*size + c));
@@ -405,9 +411,9 @@ function generate(diffKey){
   for (let i=0; i<path.length; i++){
     const [r,c] = path[i];
     if (i === 0){
-      grid[r][c] = { type:'start', dir:dirTo(path[0], path[1]), rot:0, fixed:true };
+      grid[r][c] = { type:'start', rot:dirTo(path[0], path[1]), fixed:false };
     } else if (i === path.length-1){
-      grid[r][c] = { type:'goal', dir:dirTo(path[i], path[i-1]), rot:0, fixed:true };
+      grid[r][c] = { type:'goal', rot:dirTo(path[i], path[i-1]), fixed:false };
     } else {
       const a = dirTo(path[i], path[i-1]), b = dirTo(path[i], path[i+1]);
       const type = OPP(a) === b ? 'straight' : 'corner';
@@ -449,42 +455,115 @@ function generate(diffKey){
     placed++;
   }
 
-  // Fill the rest: blockers + random noise tiles
+  // Fill the rest: blockers hug the solution path so they wall the route in,
+  // and the noise mix favours corners/tees over easy-to-read straights
+  const nearPath = new Set();
+  for (const [r,c] of path) for (const d of [N,E,S,W]){
+    const nr=r+DR[d], nc=c+DC[d];
+    if (nr>=0 && nr<size && nc>=0 && nc<size && !used.has(nr*size+nc)) nearPath.add(nr*size+nc);
+  }
   for (let r=0; r<size; r++) for (let c=0; c<size; c++){
     if (grid[r][c]) continue;
-    if (Math.random() < D.blockP){
+    const p = nearPath.has(r*size+c) ? D.blockP * 2 : D.blockP * 0.5;
+    if (Math.random() < p){
       grid[r][c] = { type:'blocker', rot:0, fixed:true };
     } else {
       const roll = Math.random();
-      const type = roll < D.teeW ? 'tee' : roll < 0.5 + D.teeW/2 ? 'corner' : 'straight';
+      const type = roll < D.teeW ? 'tee' : roll < D.teeW + (1 - D.teeW) * 0.62 ? 'corner' : 'straight';
       grid[r][c] = { type, rot:randInt(4), fixed:false };
     }
   }
 
-  const L = {
-    size, grid, start, goal,
-    startId: start[0]*size + start[1],
-    goalId:  goal[0]*size + goal[1],
-    baseDist: Math.abs(start[0]-goal[0]) + Math.abs(start[1]-goal[1]),
+  return {
+    L: {
+      size, grid, start, goal,
+      startId: start[0]*size + start[1],
+      goalId:  goal[0]*size + goal[1],
+      baseDist: Math.abs(start[0]-goal[0]) + Math.abs(start[1]-goal[1]),
+      pathLen: path.length,
+    },
+    path,
   };
+}
 
-  // Scramble — reversible moves only, so the level stays solvable
+/* Shortest route a player could possibly assemble on this board, in tiles:
+   straights must be passed straight through, corners must turn, tees allow
+   anything, blockers are walls. Rotation-independent, so boards can be
+   gated on it before scrambling. */
+function shortestFeasible(L){
+  const { size, grid, start } = L;
+  const key = (r,c,d) => (r*size + c)*4 + d;
+  const dist = new Map(), q = [];
+  for (let d=0; d<4; d++){
+    const nr = start[0]+DR[d], nc = start[1]+DC[d];
+    if (nr<0 || nr>=size || nc<0 || nc>=size) continue;
+    if (grid[nr][nc].type === 'blocker') continue;
+    dist.set(key(nr,nc,OPP(d)), 2); q.push([nr,nc,OPP(d)]);
+  }
+  let best = Infinity;
+  while (q.length){
+    const [r,c,e] = q.shift(), dcur = dist.get(key(r,c,e));
+    const t = grid[r][c];
+    if (t.type === 'goal'){ best = Math.min(best, dcur); continue; }
+    if (t.type === 'start') continue;
+    const exits = t.type === 'straight' ? [OPP(e)]
+                : t.type === 'corner'   ? [(e+1)%4, (e+3)%4]
+                : [0,1,2,3].filter(x => x !== e);
+    for (const x of exits){
+      const nr=r+DR[x], nc=c+DC[x];
+      if (nr<0 || nr>=size || nc<0 || nc>=size) continue;
+      if (grid[nr][nc].type === 'blocker') continue;
+      const k = key(nr,nc,OPP(x));
+      if (dist.has(k)) continue;
+      dist.set(k, dcur+1); q.push([nr,nc,OPP(x)]);
+    }
+  }
+  return best;
+}
+
+function generate(diffKey){
+  const D = DIFF[diffKey];
+  let best = null;
+  for (let attempt=0; attempt<40; attempt++){
+    const b = buildBoard(diffKey);
+    b.feas = shortestFeasible(b.L);
+    if (!best || b.feas > best.feas) best = b;
+    if (best.feas >= (D.minFeasible || 0)) break;
+  }
+  const { L, path } = best;
+  const { grid, size, start, goal } = L;
+
+  // Scramble — reversible moves only, so the level stays solvable.
+  // Tile rots are still the solution here, so offsets are relative to it:
+  // on hard, every tile starts in a provably wrong orientation.
   if (CONFIG.interaction === 'rotate'){
-    for (const row of grid) for (const t of row) if (!t.fixed) t.rot = randInt(4);
+    for (const row of grid) for (const t of row){
+      if (t.fixed) continue;
+      if (diffKey === 'hard'){
+        const off = t.type === 'straight' ? (Math.random() < .5 ? 1 : 3) : 1 + randInt(3);
+        t.rot = (t.rot + off) % 4;
+      } else {
+        t.rot = randInt(4);
+      }
+    }
     let guard = 0;
     while (isSolved(L) && guard++ < 20){
       const [r,c] = path[1 + randInt(path.length-2)];
       if (!grid[r][c].fixed) grid[r][c].rot = (grid[r][c].rot + 1) % 4;
     }
   } else {
+    const anchored = t => t.fixed || t.type === 'start' || t.type === 'goal';
     const trySwap = () => {
       const r=randInt(size), c=randInt(size), d=randInt(4);
       const nr=r+DR[d], nc=c+DC[d];
       if (nr<0 || nr>=size || nc<0 || nc>=size) return;
-      if (grid[r][c].fixed || grid[nr][nc].fixed) return;
+      if (anchored(grid[r][c]) || anchored(grid[nr][nc])) return;
       [grid[r][c], grid[nr][nc]] = [grid[nr][nc], grid[r][c]];
     };
     for (let i=0; i<size*size*3; i++) trySwap();
+    // endpoints can't move in swap mode, so they scramble by rotation instead
+    grid[start[0]][start[1]].rot = randInt(4);
+    grid[goal[0]][goal[1]].rot = randInt(4);
     let guard = 0;
     while (isSolved(L) && guard++ < 50) trySwap();
   }
@@ -533,7 +612,6 @@ const boardEl = $('board'), rocketEl = $('rocket'), timerEl = $('timer');
 const launchBtn = $('launchBtn'), checkBtn = $('checkBtn');
 const overlayEl = $('overlay'), panelEl = $('panel');
 
-const CHECKS_PER_LEVEL = 3;      // medium: route-check flashes per level
 const ATTEMPTS_PER_LEVEL = 3;    // hard: failed launches allowed per level
 
 const state = {
@@ -543,7 +621,7 @@ const state = {
   locked:false, animating:false,
   sel:null,                       // selected cell in swap mode
   bestTimes:{},                   // per-level best (ms remaining), lives while page is open
-  checksLeft:CHECKS_PER_LEVEL, attemptsLeft:ATTEMPTS_PER_LEVEL, flashId:null,
+  checksLeft:0, attemptsLeft:ATTEMPTS_PER_LEVEL, flashId:null,
   rocketAngle:0, cellEls:[],
 };
 
@@ -581,7 +659,7 @@ function startLevel(L){
   state.animating = false;
   state.sel = null;
   if (state.flashId){ clearTimeout(state.flashId); state.flashId = null; }
-  state.checksLeft = CHECKS_PER_LEVEL;
+  state.checksLeft = DIFF[state.diff].checks;
   state.attemptsLeft = ATTEMPTS_PER_LEVEL;
   showScreen('game');
   renderBoard();
@@ -611,7 +689,7 @@ function resetBoard(){
   if (state.flashId){ clearTimeout(state.flashId); state.flashId = null; }
   if (state.locked){          // retry after time's up / out of attempts: fresh start
     state.locked = false;
-    state.checksLeft = CHECKS_PER_LEVEL;
+    state.checksLeft = DIFF[state.diff].checks;
     state.attemptsLeft = ATTEMPTS_PER_LEVEL;
     startTimer();
   }
@@ -651,7 +729,7 @@ function renderBoard(){
   }
 }
 function tileHTML(t){
-  const angle = (t.type==='start' || t.type==='goal') ? t.dir*90 : t.rot*90;
+  const angle = t.rot*90;
   t.angle = angle;   // cumulative display angle for smooth rotation
   return `<div class="tilt" style="--a:${angle}deg; transform:rotate(${angle}deg)">
     <svg viewBox="0 0 100 100" aria-hidden="true">${TILE_SVGS[t.type]}</svg></div>`;
@@ -676,12 +754,14 @@ function onCellTap(r, c){
     return;
   }
 
-  if (CONFIG.interaction === 'rotate'){
+  // start/goal tiles always rotate, even in swap mode (they can't move)
+  if (CONFIG.interaction === 'rotate' || t.type === 'start' || t.type === 'goal'){
     t.rot = (t.rot + 1) % 4;
     t.angle = (t.angle ?? 0) + 90;
     const tilt = cell.querySelector('.tilt');
     tilt.style.setProperty('--a', t.angle + 'deg');
     tilt.style.transform = `rotate(${t.angle}deg)`;
+    if (t.type === 'start') faceRocket();
     bumpMove();
   } else {
     if (state.sel === null){
@@ -827,7 +907,7 @@ function placeRocket(instant){
   rocketEl.style.height = R * 1.6 + 'px';
   rocketEl.style.marginLeft = -R/2 + 'px';
   rocketEl.style.marginTop = -R*0.8 + 'px';
-  state.rocketAngle = state.L.grid[sr][sc].dir * 90;
+  state.rocketAngle = state.L.grid[sr][sc].rot * 90;
   if (instant) rocketEl.style.transition = 'none';
   rocketEl.className = '';
   rocketEl.style.opacity = '1';
@@ -840,6 +920,15 @@ addEventListener('resize', () => {
 });
 
 const sleep = ms => new Promise(res => setTimeout(res, ms));
+
+function faceRocket(){
+  const [sr, sc] = state.L.start;
+  const [x, y] = cellCenter(sr, sc);
+  state.rocketAngle += 90;
+  rocketEl.style.transition = 'transform .22s cubic-bezier(0.22, 1, 0.36, 1)';
+  rocketEl.style.transform = `translate(${x}px, ${y}px) rotate(${state.rocketAngle}deg)`;
+  setTimeout(() => { rocketEl.style.transition = ''; }, 240);
+}
 
 async function launch(){
   if (state.locked || state.animating || !state.L) return;
